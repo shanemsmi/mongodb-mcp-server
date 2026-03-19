@@ -1,0 +1,25 @@
+FROM node:24-alpine
+ARG VERSION=latest
+RUN addgroup -S mcp && adduser -S mcp -G mcp
+RUN npm install -g mongodb-mcp-server@${VERSION}
+
+# Enforce read-only mode by default, and make `--entrypoint mongodb-mcp-server`
+# fail by removing `mongodb-mcp-server` from `/usr/local/bin` (PATH).
+RUN mkdir -p /usr/local/lib/mongodb-mcp-server && \
+  mv /usr/local/bin/mongodb-mcp-server /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server && \
+  printf '%s\n' \
+    '#!/bin/sh' \
+    'unset MDB_MCP_READ_ONLY' \
+    'exec /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server "$@" --readOnly' \
+    > /usr/local/bin/mongodb-mcp-server-readonly && \
+  chmod +x /usr/local/bin/mongodb-mcp-server-readonly && \
+  chmod +x /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server
+
+USER mcp
+WORKDIR /home/mcp
+ENV MDB_MCP_LOGGERS=stderr,mcp
+ENTRYPOINT ["mongodb-mcp-server-readonly"]
+LABEL maintainer="MongoDB Inc <info@mongodb.com>"
+LABEL description="MongoDB MCP Server (read-only)"
+LABEL version=${VERSION}
+LABEL io.modelcontextprotocol.server.name="io.github.mongodb-js/mongodb-mcp-server"
