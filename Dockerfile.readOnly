@@ -2,19 +2,17 @@ FROM node:24-alpine
 ARG VERSION=latest
 RUN addgroup -S mcp && adduser -S mcp -G mcp
 RUN npm install -g mongodb-mcp-server@${VERSION}
-
-# Enforce read-only mode by default, and make `--entrypoint mongodb-mcp-server`
-# fail by removing `mongodb-mcp-server` from `/usr/local/bin` (PATH).
-RUN mkdir -p /usr/local/lib/mongodb-mcp-server && \
-  mv /usr/local/bin/mongodb-mcp-server /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server && \
+# Wrapper for read-only mode (published npm package does not include mongodb-mcp-server-readonly binary).
+# --readOnly is passed last so it cannot be overridden by user args; MDB_MCP_READ_ONLY is unset so env cannot disable read-only.
+# Resolve real binary path, create wrapper that exec's it, then remove mongodb-mcp-server from PATH so --entrypoint mongodb-mcp-server cannot be used.
+RUN REAL_BIN=$(node -e "const fs=require('fs'),path=require('path'); console.log(path.resolve('/usr/local/bin', fs.readlinkSync('/usr/local/bin/mongodb-mcp-server')))") && \
   printf '%s\n' \
     '#!/bin/sh' \
     'unset MDB_MCP_READ_ONLY' \
-    'exec /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server "$@" --readOnly' \
+    "exec node \"$REAL_BIN\" \"\\$@\" --readOnly" \
     > /usr/local/bin/mongodb-mcp-server-readonly && \
   chmod +x /usr/local/bin/mongodb-mcp-server-readonly && \
-  chmod +x /usr/local/lib/mongodb-mcp-server/mongodb-mcp-server
-
+  rm /usr/local/bin/mongodb-mcp-server
 USER mcp
 WORKDIR /home/mcp
 ENV MDB_MCP_LOGGERS=stderr,mcp
